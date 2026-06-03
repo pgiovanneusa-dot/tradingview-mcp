@@ -2,7 +2,9 @@
  * Core watchlist logic.
  * Uses TradingView's internal widget API with DOM fallback.
  */
-import { evaluate, evaluateAsync, getClient } from '../connection.js';
+import { evaluate, evaluateAsync, getClient, getChartApi, getChartCollection, safeString } from '../connection.js';
+import { waitForChartReady } from '../wait.js';
+import { getQuote, getOhlcv, getStudyValues } from './data.js';
 
 export async function get() {
   // Try internal API first — reads from the active watchlist widget
@@ -129,4 +131,87 @@ export async function add({ symbol }) {
   await c.Input.dispatchKeyEvent({ type: 'keyUp', key: 'Escape', code: 'Escape' });
 
   return { success: true, symbol, action: 'added' };
+}
+
+export async function scan({ data = 'quote', limit = 50, delay_ms = 2000, timeframe } = {}) {
+  const watchlistResult = await get();
+  if (!watchlistResult.success || watchlistResult.symbols.length === 0) {
+    return { success: false, error: 'No symbols found in watchlist. Ensure the watchlist panel is open.', source: watchlistResult.source };
+  }
+
+  const symbols = watchlistResult.symbols.slice(0, limit);
+
+  let colPath, apiPath;
+  try { colPath = await getChartCollection(); } catch {}
+  try { apiPath = await getChartApi(); } catch {}
+
+  if (!colPath && !apiPath) {
+    return { success: false, error: 'No chart API available. Is TradingView open with a chart?' };
+  }
+
+  const results = [];
+
+  for (const sym of symbols) {
+    const symbol = sym.symbol;
+    const entry = { symbol, success: false };
+
+    try {
+      if (colPath) await evaluate(`${colPath}.setSymbol(${safeString(symbol)})`);
+      else await evaluate(`${apiPath}.setSymbol(${safeString(symbol)})`);
+
+      if (timeframe) {
+        if (colPath) await evaluate(`${colPath}.setResolution(${safeString(timeframe)})`);
+        else await evaluate(`${apiPath}.setResolution(${safeString(timeframe)})`);
+      }
+
+      await waitForChartReady(symbol);
+      await new Promise(r => setTimeout(r, delay_ms));
+
+      entry.success = true;
+
+      try {
+        const q = await getQuote();
+        entry.quote = { last: q.last, open: q.open, high: q.high, low: q.low, volume: q.volume };
+        // Prefer watchlist DOM values for change% when available (already computed by TV)
+        if (sym.change !== null) entry.quote.change = sym.change;
+        if (sym.change_percent !== null) entry.quote.change_pct = sym.change_percent;
+      } catch (e) {
+        entry.quote_error = e.message;
+      }
+
+      if (data === 'ohlcv' || data === 'full') {
+        try {
+          const ohlcv = await getOhlcv({ summary: true });
+          entry.ohlcv = { high: ohlcv.high, low: ohlcv.low, range: ohlcv.range, change_pct: ohlcv.change_pct, avg_volume: ohlcv.avg_volume };
+        } catch (e) {
+          entry.ohlcv_error = e.message;
+        }
+      }
+
+      if (data === 'indicators' || data === 'full') {
+        try {
+          const sv = await getStudyValues();
+          entry.indicators = sv.studies;
+        } catch (e) {
+          entry.indicators_error = e.message;
+        }
+      }
+    } catch (err) {
+      entry.error = err.message;
+    }
+
+    results.push(entry);
+  }
+
+  const successCount = results.filter(r => r.success).length;
+  return {
+    success: true,
+    total_in_watchlist: watchlistResult.count,
+    scanned: results.length,
+    successful: successCount,
+    failed: results.length - successCount,
+    data_mode: data,
+    timeframe: timeframe || null,
+    results,
+  };
 }

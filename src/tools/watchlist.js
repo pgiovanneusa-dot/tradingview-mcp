@@ -23,4 +23,18 @@ export function registerWatchlistTools(server) {
       return jsonResult({ success: false, error: err.message }, true);
     }
   });
+
+  server.tool('watchlist_scan', 'Scan all symbols in the TradingView watchlist by iterating through each one and collecting price/indicator data', {
+    data: z.enum(['quote', 'ohlcv', 'indicators', 'full']).optional()
+      .describe('Data to collect per symbol: quote (price only, default), ohlcv (+ OHLCV summary), indicators (+ study values), full (all)'),
+    limit: z.coerce.number().optional()
+      .describe('Max symbols to scan (default 50). Lower for faster scans.'),
+    delay_ms: z.coerce.number().optional()
+      .describe('Wait time after switching each symbol in ms (default 2000). Increase on slow connections.'),
+    timeframe: z.string().optional()
+      .describe('Switch to this timeframe for each symbol (e.g., "D", "60", "15"). Omit to keep current timeframe.'),
+  }, async ({ data, limit, delay_ms, timeframe }) => {
+    try { return jsonResult(await core.scan({ data, limit, delay_ms, timeframe })); }
+    catch (err) { return jsonResult({ success: false, error: err.message }, true); }
+  });
 }

@@ -62,6 +62,14 @@ Use `study_filter` parameter to target a specific indicator by name substring (e
 ### "Screen multiple symbols"
 - `batch_run` with `symbols: ["ES1!", "NQ1!", "YM1!"]` and `action: "screenshot"` or `"get_ohlcv"`
 
+### "Scan my watchlist"
+1. `watchlist_scan` with `data: "quote"` → fast scan, price/change for every symbol in the watchlist
+2. `watchlist_scan` with `data: "ohlcv"` → quote + OHLCV summary (high, low, range, avg vol) per symbol
+3. `watchlist_scan` with `data: "indicators"` → quote + all visible indicator readings per symbol
+4. `watchlist_scan` with `data: "full"` → everything above combined
+- Use `limit` to cap symbols scanned (default 50), `timeframe` to override the chart timeframe during scan
+- Watchlist panel must be open and visible for symbol list to be read
+
 ### "Draw on the chart"
 - `draw_shape` → horizontal_line, trend_line, rectangle, text (pass point + optional point2)
 - `draw_list` → see what's drawn
