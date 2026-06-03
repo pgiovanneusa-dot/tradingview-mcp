@@ -1,11 +1,18 @@
 import { z } from 'zod';
 import { jsonResult } from './_format.js';
 import * as core from '../core/health.js';
+import { CDP_HOST, CDP_PORT } from '../connection.js';
 
 export function registerHealthTools(server) {
   server.tool('tv_health_check', 'Check CDP connection to TradingView and return current chart state', {}, async () => {
     try { return jsonResult(await core.healthCheck()); }
-    catch (err) { return jsonResult({ success: false, error: err.message, hint: 'TradingView is not running with CDP enabled. Use the tv_launch tool to start it automatically.' }, true); }
+    catch (err) {
+      const isRemote = CDP_HOST !== 'localhost' && CDP_HOST !== '127.0.0.1';
+      const hint = isRemote
+        ? `Cannot reach TradingView at ${CDP_HOST}:${CDP_PORT}. Ensure TradingView is running on the remote host with --remote-debugging-port=${CDP_PORT} and that the port is reachable.`
+        : 'TradingView is not running with CDP enabled. Use the tv_launch tool to start it automatically.';
+      return jsonResult({ success: false, error: err.message, hint }, true);
+    }
   });
 
   server.tool('tv_discover', 'Report which known TradingView API paths are available and their methods', {}, async () => {
